@@ -4,13 +4,17 @@
   package.py validate
       Valida catalog/index.json y catalog/covers.lock.json. No necesita las portadas: lo usa la Action.
 
-  package.py build --covers DIR --out DIR [--tag cat-YYYYMMDDHHMM] [--compact] [--repo owner/name]
+  package.py build --covers DIR --out DIR [--release catalogo|catalogo-beta] [--version YYYYMMDDHHMM]
+                   [--compact] [--repo owner/name]
       Valida, calcula el hash de cada portada usada y arma en --out:
-        catalog.json.gz   el catálogo completo, con cada portada referenciada como "<hash>.webp"
-        covers-NNNN.zip   solo las portadas que no están en ningún pack ya publicado (si hay)
-        manifest.json     lo primero que lee la app: versión, sha256 y URLs de todo lo anterior
+        catalog-<version>.json.gz  el catálogo completo, con cada portada referenciada como "<hash>.webp"
+        covers-NNNN.zip            solo las portadas que no están en ningún pack ya publicado (si hay)
+        manifest.json              lo primero que lee la app: versión, sha256 y URLs de todo lo anterior
       Además actualiza catalog/covers.lock.json, que registra qué portada está en qué pack.
       Con --compact arma un pack nuevo con TODAS las portadas en uso, que reemplaza a los anteriores.
+
+Hay un solo release estable, "catalogo", que se pisa en cada publicación (y "catalogo-beta" para
+probar). Los packs de portadas viven siempre en "catalogo", aunque se publique en beta.
 
 Las portadas viven fuera del repo (en la Mac), con esta estructura, en WebP:
   peliculas/<dir>/cover.webp
@@ -36,6 +40,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INDEX = os.path.join(ROOT, "catalog", "index.json")
 LOCK = os.path.join(ROOT, "catalog", "covers.lock.json")
 DEFAULT_REPO = "luzardothomas/jpuv-package"
+STABLE_RELEASE = "catalogo"
+BETA_RELEASE = "catalogo-beta"
 
 FORMAT_VERSION = 1
 # Versión mínima de la app (versionCode) que entiende este formato.
@@ -245,11 +251,12 @@ def build(args):
             print("ERROR", e, file=sys.stderr)
         sys.exit(f"{len(errs)} errores: no se arma nada")
 
-    tag = args.tag or "cat-" + datetime.datetime.utcnow().strftime("%Y%m%d%H%M")
-    m = re.fullmatch(r"cat-(\d{12})", tag)
-    if not m:
-        sys.exit(f"tag inválido {tag}: tiene que ser cat-YYYYMMDDHHMM")
-    version = int(m.group(1))
+    stamp = args.version or datetime.datetime.utcnow().strftime("%Y%m%d%H%M")
+    if not re.fullmatch(r"\d{12}", stamp):
+        sys.exit(f"versión inválida {stamp}: tiene que ser YYYYMMDDHHMM")
+    version = int(stamp)
+    if args.release not in (STABLE_RELEASE, BETA_RELEASE):
+        sys.exit(f"release inválido {args.release}: {STABLE_RELEASE} o {BETA_RELEASE}")
     os.makedirs(args.out, exist_ok=True)
     base_url = f"https://github.com/{args.repo}/releases/download"
 
@@ -266,11 +273,14 @@ def build(args):
         name = f"covers-{pack_id:04d}.zip"
         zpath = os.path.join(args.out, name)
         write_zip(zpath, {h + ".webp": os.path.join(covers_dir, hash_path[h]) for h in new_hashes})
-        new_pack = {"tag": tag, "file": name, "sha256": sha256_file(zpath),
+        new_pack = {"tag": STABLE_RELEASE, "file": name, "sha256": sha256_file(zpath),
                     "size": os.path.getsize(zpath), "count": len(new_hashes)}
         lock["packs"][str(pack_id)] = new_pack
         for h in new_hashes:
             lock["hashPack"][h] = pack_id
+    # Todos los packs viven en el release estable (los de releases viejos cat-* se vuelven a subir ahí)
+    for p in lock["packs"].values():
+        p["tag"] = STABLE_RELEASE
     lock["covers"] = dict(sorted(used.items()))
     lock["formatVersion"] = FORMAT_VERSION
 
@@ -281,7 +291,10 @@ def build(args):
         "items": items_out,
     }
     raw = json.dumps(catalog, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    cpath = os.path.join(args.out, "catalog.json.gz")
+    # Nombre por versión: mientras se reemplazan los archivos del release, un manifest viejo nunca
+    # apunta a un catálogo nuevo (la app lo rechazaría por sha256)
+    cname = f"catalog-{version}.json.gz"
+    cpath = os.path.join(args.out, cname)
     with open(cpath, "wb") as f:
         with gzip.GzipFile(filename="", mode="wb", fileobj=f, mtime=0, compresslevel=9) as gz:
             gz.write(raw)
@@ -293,7 +306,7 @@ def build(args):
         "minAppVersionCode": MIN_APP_VERSION_CODE,
         "createdAt": datetime.datetime.utcnow().replace(microsecond=0).isoformat() + "Z",
         "catalog": {
-            "url": f"{base_url}/{tag}/catalog.json.gz",
+            "url": f"{base_url}/{args.release}/{cname}",
             "sha256": sha256_file(cpath),
             "size": os.path.getsize(cpath),
             "items": len(items_out),
@@ -312,8 +325,8 @@ def build(args):
     if not args.dry_run:
         write_json(LOCK, lock)
 
-    print(f"tag {tag}: {len(items_out)} títulos, {len(hash_path)} portadas en {len(needed)} pack(s)")
-    print(f"  catalog.json.gz  {os.path.getsize(cpath) / 1e3:.1f} KB")
+    print(f"{args.release} v{version}: {len(items_out)} títulos, {len(hash_path)} portadas en {len(needed)} pack(s)")
+    print(f"  {cname}  {os.path.getsize(cpath) / 1e3:.1f} KB")
     if new_pack:
         print(f"  {new_pack['file']}  {new_pack['count']} portadas nuevas, {new_pack['size'] / 1e6:.2f} MB")
     else:
@@ -328,7 +341,8 @@ def main():
     b = sub.add_parser("build")
     b.add_argument("--covers", required=True)
     b.add_argument("--out", required=True)
-    b.add_argument("--tag")
+    b.add_argument("--release", default=STABLE_RELEASE, help=f"{STABLE_RELEASE} o {BETA_RELEASE}")
+    b.add_argument("--version", help="YYYYMMDDHHMM (por defecto, ahora en UTC)")
     b.add_argument("--repo", default=DEFAULT_REPO)
     b.add_argument("--compact", action="store_true")
     b.add_argument("--dry-run", action="store_true", help="no escribe covers.lock.json")

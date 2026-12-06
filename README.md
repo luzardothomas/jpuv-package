@@ -12,27 +12,29 @@ sin internet, y el catálogo se actualiza sin publicar una versión nueva de la 
 | `catalog/covers.lock.json` | Qué portada (ruta → hash) está en qué pack. Lo escribe `tools/package.py` |
 | `tools/package.py` | Valida y arma los paquetes |
 | `.github/workflows/validate.yml` | Valida `catalog/` en cada push. **No publica** |
-| Releases `cat-YYYYMMDDHHMM` | Los paquetes que bajan las apps |
+| Release `catalogo` | El paquete que bajan las apps. Es **uno solo** y se pisa en cada publicación |
+| Release `catalogo-beta` | Pre-release para probar en la TV con "Canal beta". Solo existe mientras hay algo en prueba |
 
-Las portadas **no están en el git**: solo viajan como adjuntos de los releases. La fuente está en la Mac,
+Las portadas **no están en el git**: solo viajan como adjuntos del release `catalogo`. La fuente está en la Mac,
 en `catalog_sync/covers/`. Si se pierde, se reconstruye con `covers_restore.py`.
 
-## Contenido de un release
+## Contenido del release
 
 - **`manifest.json`**: lo primero que lee la app, desde
-  `https://github.com/luzardothomas/jpuv-package/releases/latest/download/manifest.json`. Trae:
+  `https://github.com/luzardothomas/jpuv-package/releases/download/catalogo/manifest.json`. Trae:
   - `formatVersion`, `catalogVersion` y `minAppVersionCode`;
   - `catalog`: `url`, `sha256`, `size` e `items`;
   - `coverPacks`: lista de `{id, url, sha256, size, count}` con **todos** los packs necesarios para tener
     todas las portadas en uso.
-- **`catalog.json.gz`**: `{formatVersion, catalogVersion, notFoundCover, items: [...]}`. Cada item tiene los
+- **`catalog-<versión>.json.gz`**: `{formatVersion, catalogVersion, notFoundCover, items: [...]}`. Cada item tiene los
   mismos campos que `index.json`, más:
   - `cover`: `"<hash>.webp"`, para una película o para la portada única de una serie;
   - `seasonCovers`: `{"1": "<hash>.webp", ...}`, para una serie con portada por temporada.
 - **`covers-NNNN.zip`**: solo las portadas que no estaban en ningún pack anterior, como
   `<hash>.webp` (WebP 400x600). Los packs son inmutables.
   - La app baja solo los que le faltan.
-  - `--compact` arma un pack base nuevo.
+  - `--compact` arma un pack base nuevo y borra los viejos.
+  - Viven siempre en `catalogo`, aunque se publique en beta.
 
 ## Publicar
 
@@ -44,8 +46,12 @@ Desde la Mac, en `~/Desktop/bucket/catalog_sync`:
 ./publish.sh changes/<fecha>.json -m "feat(catalog): ..."     # --beta para probar primero en la TV
 ```
 
-**Volver al catálogo anterior:** marcar un release viejo como *latest*, en la web o con
-`gh release edit <tag> --latest`. Las apps comparan por sha256 y lo aplican.
+Cada publicación reemplaza los archivos de `catalogo`: primero sube los packs nuevos, después el
+catálogo (con otro nombre, así no pisa al que está en uso) y al final el manifest. Recién entonces borra
+el catálogo anterior. Publicar el estable también borra `catalogo-beta`.
+
+**Volver al catálogo anterior:** `git revert` del commit y volver a publicar. Las apps comparan por
+sha256, así que lo aplican aunque la versión sea más nueva.
 
 ## Reglas de compatibilidad
 

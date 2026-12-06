@@ -3,7 +3,10 @@
 # "catalogo", que se pisa en cada publicación (no se acumulan releases). Las apps lo toman solas en
 # el próximo chequeo: no hace falta sacar un APK nuevo.
 #
-#   tools/publish.sh [changes/ARCHIVO.json] [-m "mensaje"] [--dry-run]
+#   tools/publish.sh [changes/ARCHIVO.json] [-m "mensaje"] [--dry-run]     (o ./publish.sh desde la raíz)
+#
+#  Sin -m, el mensaje del commit se arma solo con lo que cambió, por ejemplo
+#  "feat(catalog): Samurai Jack (skips); + Nueva Peli" (index_tool.py summary).
 #
 #  Trabaja sobre work/ (fuera del git, ver tools/paths.py): work/covers, work/staging, work/build...
 #  Un archivo de cambios se busca tal cual o dentro de work/ (changes/X.json -> work/changes/X.json).
@@ -51,7 +54,6 @@ done
 if [ -n "$CHANGES" ] && [ ! -f "$CHANGES" ]; then CHANGES="$WORK/$CHANGES"; fi
 if [ -n "$CHANGES" ] && [ ! -f "$CHANGES" ]; then echo "No existe el archivo de cambios: $CHANGES"; exit 1; fi
 if [ -n "$CHANGES" ]; then CHANGES="$(cd "$(dirname "$CHANGES")" && pwd)/$(basename "$CHANGES")"; fi
-[ -z "$MSG" ] && MSG="feat(catalog): ${CHANGES:+$(basename "$CHANGES" .json)}"
 
 if [ $DRY -eq 0 ]; then
   command -v gh >/dev/null || { echo "Falta gh: brew install gh && gh auth login"; exit 1; }
@@ -115,6 +117,13 @@ if git diff --cached --quiet; then
   echo "sin cambios de texto (puede ser solo un rebuild)"
 else
   git --no-pager diff --cached --stat
+  if [ -z "$MSG" ]; then
+    WHAT="$(python3 "$HERE/index_tool.py" summary)"
+    if git diff --cached --quiet -- catalog/covers.lock.json; then :
+    else WHAT="${WHAT:+$WHAT; }portadas"; fi
+    MSG="feat(catalog): ${WHAT:-catálogo}"
+  fi
+  echo "commit: $MSG"
   git commit -q -m "$MSG" -m "Publicado desde la Mac: $REL v$VERSION"   # la Action publish.yml no lo vuelve a publicar
   git push -q "$REMOTE" HEAD:main
   echo "push OK: $(git rev-parse --short HEAD)"

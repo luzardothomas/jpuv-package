@@ -10,6 +10,8 @@
        "dedupe": true,                                          quita items repetidos idénticos
        "covers_remove": ["series/<dir>/cover.webp", ...]}       portadas a quitar (las mueve publish.sh)
   index_tool.py roundtrip             comprueba que leer+escribir no cambia el archivo
+  index_tool.py summary [VIEJO.json]  resume en una línea qué cambió respecto de VIEJO (por defecto, el
+                                      index.json del último commit): el mensaje de commit de publish.sh
 """
 import json
 import os
@@ -145,6 +147,34 @@ def apply(path):
     save(idx)
 
 
+# Cómo se nombra en el resumen cada campo que cambió
+FIELD_WORDS = {
+    "episodeSkips": "skips", "episodeSkipDefault": "skips", "skipSeconds": "skips",
+    "delaySkips": "delay", "delaySkipDefault": "delay", "delaySeconds": "delay",
+    "aliases": "alias", "id": "título", "seasonEpisodeCounts": "temporadas", "type": "tipo",
+}
+
+
+def summary(old, new, max_len=100):
+    """'Samurai Jack (skips); + Nueva Peli; - Otra' a partir de dos index.json."""
+    a = {i["dir"]: i for i in old.get("items", [])}
+    b = {i["dir"]: i for i in new.get("items", [])}
+    parts = [f"+ {b[d]['id']}" for d in b if d not in a]
+    parts += [f"- {a[d]['id']}" for d in a if d not in b]
+    for d in b:
+        if d in a and a[d] != b[d]:
+            keys = [k for k in set(a[d]) | set(b[d]) if a[d].get(k) != b[d].get(k)]
+            words = sorted({FIELD_WORDS.get(k, k) for k in keys})
+            parts.append(f"{b[d]['id']} ({', '.join(words)})")
+    out = ""
+    for i, p in enumerate(parts):
+        cand = p if not out else f"{out}; {p}"
+        if len(cand) > max_len:
+            return f"{out} y {len(parts) - i} más" if out else p
+        out = cand
+    return out
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "roundtrip":
@@ -170,6 +200,15 @@ if __name__ == "__main__":
             print("ERROR", e)
         print("OK" if not errs else f"{len(errs)} errores")
         sys.exit(1 if errs else 0)
+    elif cmd == "summary":
+        if len(sys.argv) > 2:
+            old = json.load(open(sys.argv[2], encoding="utf-8"))
+        else:
+            import subprocess
+            rel = os.path.relpath(INDEX, PKG)
+            r = subprocess.run(["git", "-C", PKG, "show", f"HEAD:{rel}"], capture_output=True, text=True)
+            old = json.loads(r.stdout) if r.returncode == 0 else {"items": []}
+        print(summary(old, load()))
     elif cmd == "apply":
         apply(sys.argv[2])
     else:

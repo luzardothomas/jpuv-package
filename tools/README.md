@@ -22,7 +22,10 @@ Todo se corre desde la raíz del clon de `jpuv-package`. Las herramientas trabaj
 ## Cambiar un skip, un alias o un título
 
 Editar `catalog/index.json`, commitear y hacer push: la Action `publish.yml` lo publica sola. O, sin
-commitear, `tools/publish.sh -m "..."`: valida, commitea y pushea `index.json` y publica.
+commitear, `./publish.sh` desde la raíz del repo: valida, commitea y pushea `index.json` y publica.
+
+`./publish.sh` es un atajo de `tools/publish.sh`. Sin `-m`, el mensaje del commit se arma solo con lo que
+cambió, por ejemplo `feat(catalog): Samurai Jack (skips); + Pelicula Nueva; - Otra (portadas)`.
 
 ## Títulos nuevos con portada
 

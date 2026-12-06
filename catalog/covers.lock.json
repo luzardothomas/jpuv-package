@@ -4,7 +4,7 @@
   "peliculas/28_days_later_2002/cover.webp": "89255c7e0ad32cac05eb",
   "peliculas/28_weeks_later_2007/cover.webp": "749e78b437511df6a840",
   "peliculas/500_dias_con_ella/cover.webp": "3b54a196babac6cbd9a6",
-  "peliculas/8_mile/cover.webp": "745b90f26d60d3490345",
+  "peliculas/8_mile/cover.webp": "4421eb0644d0951dbf3f",
   "peliculas/a_quiet_place_2018/cover.webp": "909014756fb04c9d9f9e",
   "peliculas/a_quiet_place_day_one_2024/cover.webp": "846bf1a231af9c1c2a46",
   "peliculas/abigail_2024/cover.webp": "6fb8e6962562a4f4b3a5",
@@ -1414,6 +1414,7 @@
   "43c650d375cadecc82dd": 1,
   "43e16463522097d50eb9": 1,
   "43f03cd73387b5f534c5": 1,
+  "4421eb0644d0951dbf3f": 2,
   "444db0d723ed757d81ef": 1,
   "446709596cfeab243b94": 1,
   "44dc45455b8cd6061c93": 1,
@@ -2241,6 +2242,13 @@
    "file": "covers-0001.zip",
    "sha256": "6ac6c4e543a3ee80a967194747cfebc6f48b14ef94471e99d414e15571739205",
    "size": 34237074,
+   "tag": "catalogo"
+  },
+  "2": {
+   "count": 1,
+   "file": "covers-0002.zip",
+   "sha256": "6362d64984548bd735a02dff1e5071e299dd170d1ad893c13437f57cc652a7ed",
+   "size": 17414,
    "tag": "catalogo"
   }
  }

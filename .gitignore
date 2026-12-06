@@ -1,0 +1,10 @@
+# Las portadas y los paquetes armados viajan solo como adjuntos de los releases, nunca en el git.
+*.webp
+*.jpg
+*.jpeg
+*.png
+*.zip
+*.gz
+build/
+.DS_Store
+__pycache__/

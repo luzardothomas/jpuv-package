@@ -1,0 +1,11 @@
+{
+ "upsert": [
+  {"type": "movie", "id": "Titulo de la pelicula", "dir": "titulo_de_la_pelicula", "aliases": ["titulo de la pelicula"]},
+  {"type": "series", "id": "Serie", "dir": "serie", "aliases": ["serie"],
+   "seasonEpisodeCounts": [10, 8], "episodeSkipDefault": 40}
+ ],
+ "add_aliases": {"serie": ["otro nombre de la serie"]},
+ "remove": ["dir_a_borrar"],
+ "dedupe": true,
+ "covers_remove": ["series/serie/cover.webp"]
+}

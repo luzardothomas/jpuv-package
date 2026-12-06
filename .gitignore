@@ -8,3 +8,6 @@
 build/
 .DS_Store
 __pycache__/
+# Carpeta de trabajo de las herramientas (tools/paths.py): portadas fuente, staging, builds, backups,
+# cambios, logs y nas.conf (datos del NAS). Nunca va al git: el repo es público.
+work/

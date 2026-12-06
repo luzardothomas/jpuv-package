@@ -8,15 +8,16 @@ sin internet, y el catálogo se actualiza sin publicar una versión nueva de la 
 
 | Dónde | Qué |
 |---|---|
-| `catalog/index.json` | Fuente del catálogo, editada con `catalog_sync/index_tool.py` |
+| `catalog/index.json` | Fuente del catálogo. Se edita a mano o con `tools/index_tool.py` |
 | `catalog/covers.lock.json` | Qué portada es cada ruta (ruta → hash) y el sha256 de `covers.zip`. Lo escribe `tools/package.py` |
-| `tools/package.py` | Valida y arma los paquetes |
+| `tools/` | Todas las herramientas: `publish.sh`, `package.py`, portadas, auditoría del NAS... Ver [tools/README.md](tools/README.md) |
+| `work/` | Carpeta de trabajo de las herramientas, **fuera del git**: portadas fuente, staging, builds, backups, `nas.conf` |
 | `.github/workflows/validate.yml` | Valida `catalog/` en cada push |
 | `.github/workflows/publish.yml` | Publica solo cada cambio de `catalog/index.json` en `main` (sin portadas nuevas) |
 | Release `catalogo` | El paquete que bajan las apps. Es **uno solo** y se pisa en cada publicación |
 
-Las portadas **no están en el git**: solo viajan como adjuntos del release `catalogo`. La fuente está en la Mac,
-en `catalog_sync/covers/`. Si se pierde, se reconstruye con `covers_restore.py`.
+Las portadas **no están en el git**: solo viajan como adjuntos del release `catalogo`. La fuente está en
+`work/covers/` (ignorada por git). Si se pierde, o en otra Mac, se reconstruye con `tools/covers_restore.py`.
 
 ## Contenido del release
 
@@ -43,13 +44,14 @@ hacer push a `main`, desde la Mac o desde la web de GitHub. La Action `publish.y
 publica sola, y en unos minutos llega a las apps. Usa los hashes de `covers.lock.json` y el `covers.zip`
 ya publicado. Si `index.json` usa una portada que no está publicada, la Action falla y no publica nada.
 
-**Portadas nuevas o reemplazadas:** desde la Mac, en `~/Desktop/bucket/catalog_sync`, porque las
-portadas viven ahí. Sus commits dicen "Publicado desde la Mac" y la Action no los vuelve a publicar.
+**Portadas nuevas o reemplazadas:** desde la Mac con `tools/publish.sh`, porque las portadas fuente
+están en `work/covers/`. Sus commits dicen "Publicado desde la Mac" y la Action no los vuelve a publicar.
+`publish.sh` también commitea y pushea `catalog/index.json` si lo editaste a mano.
 
 ```bash
-./covers.py ddg "Titulo 2024 movie poster" peliculas/<dir>   # portada -> staging/
-./publish.sh changes/<fecha>.json -m "feat(catalog): ..." --dry-run
-./publish.sh changes/<fecha>.json -m "feat(catalog): ..."
+tools/covers.py ddg "Titulo 2024 movie poster" peliculas/<dir>   # portada -> work/staging/
+tools/publish.sh changes/<fecha>.json -m "feat(catalog): ..." --dry-run
+tools/publish.sh changes/<fecha>.json -m "feat(catalog): ..."
 ```
 
 Cada publicación reemplaza los archivos de `catalogo`: primero `covers.zip` (si cambió), después el

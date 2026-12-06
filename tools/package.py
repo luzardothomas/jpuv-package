@@ -5,16 +5,17 @@
       Valida catalog/index.json y catalog/covers.lock.json. No necesita las portadas: lo usa la Action.
 
   package.py build --covers DIR --out DIR [--release catalogo|catalogo-beta] [--version YYYYMMDDHHMM]
-                   [--compact] [--repo owner/name]
+                   [--repo owner/name]
       Valida, calcula el hash de cada portada usada y arma en --out:
         catalog-<version>.json.gz  el catálogo completo, con cada portada referenciada como "<hash>.webp"
-        covers-NNNN.zip            solo las portadas que no están en ningún pack ya publicado (si hay)
+        covers.zip                 TODAS las portadas en uso, como "<hash>.webp" (sin comprimir)
         manifest.json              lo primero que lee la app: versión, sha256 y URLs de todo lo anterior
-      Además actualiza catalog/covers.lock.json, que registra qué portada está en qué pack.
-      Con --compact arma un pack nuevo con TODAS las portadas en uso, que reemplaza a los anteriores.
+      Además actualiza catalog/covers.lock.json (qué ruta es qué hash, y el sha256 de covers.zip).
 
 Hay un solo release estable, "catalogo", que se pisa en cada publicación (y "catalogo-beta" para
-probar). Los packs de portadas viven siempre en "catalogo", aunque se publique en beta.
+probar), con un solo covers.zip. covers.zip es determinístico: si no cambió ninguna portada, sale
+idéntico y no hace falta volver a subirlo. La app no lo baja entero: lee su índice (al final del
+zip) y pide con HTTP Range solo las portadas que le faltan; cada una se verifica con su hash.
 
 Las portadas viven fuera del repo (en la Mac), con esta estructura, en WebP:
   peliculas/<dir>/cover.webp
@@ -87,8 +88,9 @@ def write_json(path, data):
     os.replace(tmp, path)
 
 
-def empty_lock():
-    return {"formatVersion": FORMAT_VERSION, "packs": {}, "covers": {}, "hashPack": {}}
+COVERS_ZIP = "covers.zip"
+# El id del pack en el manifest: siempre 1 (hay uno solo)
+COVERS_PACK_ID = 1
 
 
 # ─── Validación ──────────────────────────────────────────────────────────────
@@ -189,9 +191,14 @@ def validate_lock(idx, lock):
         errs += [f"{it['dir']}: {x} en covers.lock.json" for x in e]
     if NOT_FOUND_PATH not in covers:
         errs.append(f"falta {NOT_FOUND_PATH} en covers.lock.json")
-    for p, h in covers.items():
-        if str(lock.get("hashPack", {}).get(h)) not in lock.get("packs", {}):
-            errs.append(f"{p}: su hash {h} no está en ningún pack publicado")
+    z = lock.get("zip") or {}
+    if not z and "packs" in lock:
+        print("AVISO covers.lock.json tiene el formato viejo (covers-NNNN.zip): el próximo publish lo pasa a covers.zip")
+        return errs
+    if not (z.get("file") == COVERS_ZIP and len(z.get("sha256", "")) == 64 and z.get("size", 0) > 0):
+        errs.append(f"covers.lock.json: falta el {COVERS_ZIP} publicado (file/sha256/size)")
+    elif z.get("count") != len(set(covers.values())):
+        errs.append(f"covers.lock.json: {COVERS_ZIP} tiene {z.get('count')} portadas y el catálogo usa {len(set(covers.values()))}")
     return errs
 
 
@@ -224,7 +231,7 @@ def build(args):
     idx = load_json(INDEX)
     errs = validate_index(idx)
     covers_dir = os.path.abspath(args.covers)
-    lock = load_json(LOCK, empty_lock())
+    old_zip = (load_json(LOCK, {}) or {}).get("zip") or {}
 
     def available(p):
         return os.path.isfile(os.path.join(covers_dir, p))
@@ -260,29 +267,18 @@ def build(args):
     os.makedirs(args.out, exist_ok=True)
     base_url = f"https://github.com/{args.repo}/releases/download"
 
-    # Portadas: qué hash ya está publicado en algún pack y cuáles van en el pack nuevo.
+    # Portadas: un solo zip con todas las que usa el catálogo
     hash_path = {}
     for p, h in sorted(used.items()):
         hash_path.setdefault(h, p)
-    if args.compact:
-        lock = empty_lock()
-    new_hashes = sorted(h for h in hash_path if str(lock["hashPack"].get(h)) not in lock["packs"])
-    new_pack = None
-    if new_hashes:
-        pack_id = max([int(k) for k in lock["packs"]] + [0]) + 1
-        name = f"covers-{pack_id:04d}.zip"
-        zpath = os.path.join(args.out, name)
-        write_zip(zpath, {h + ".webp": os.path.join(covers_dir, hash_path[h]) for h in new_hashes})
-        new_pack = {"tag": STABLE_RELEASE, "file": name, "sha256": sha256_file(zpath),
-                    "size": os.path.getsize(zpath), "count": len(new_hashes)}
-        lock["packs"][str(pack_id)] = new_pack
-        for h in new_hashes:
-            lock["hashPack"][h] = pack_id
-    # Todos los packs viven en el release estable (los de releases viejos cat-* se vuelven a subir ahí)
-    for p in lock["packs"].values():
-        p["tag"] = STABLE_RELEASE
-    lock["covers"] = dict(sorted(used.items()))
-    lock["formatVersion"] = FORMAT_VERSION
+    zpath = os.path.join(args.out, COVERS_ZIP)
+    write_zip(zpath, {h + ".webp": os.path.join(covers_dir, p) for h, p in hash_path.items()})
+    zip_info = {"file": COVERS_ZIP, "sha256": sha256_file(zpath), "size": os.path.getsize(zpath),
+                "count": len(hash_path)}
+    old_hashes = set((load_json(LOCK, {}) or {}).get("covers", {}).values())
+    added = sorted(set(hash_path) - old_hashes)
+    removed = sorted(old_hashes - set(hash_path))
+    lock = {"formatVersion": FORMAT_VERSION, "covers": dict(sorted(used.items())), "zip": zip_info}
 
     catalog = {
         "formatVersion": FORMAT_VERSION,
@@ -299,7 +295,6 @@ def build(args):
         with gzip.GzipFile(filename="", mode="wb", fileobj=f, mtime=0, compresslevel=9) as gz:
             gz.write(raw)
 
-    needed = sorted({int(lock["hashPack"][h]) for h in hash_path})
     manifest = {
         "formatVersion": FORMAT_VERSION,
         "catalogVersion": version,
@@ -312,10 +307,8 @@ def build(args):
             "items": len(items_out),
         },
         "coverPacks": [
-            {"id": pid, "url": f"{base_url}/{lock['packs'][str(pid)]['tag']}/{lock['packs'][str(pid)]['file']}",
-             "sha256": lock["packs"][str(pid)]["sha256"], "size": lock["packs"][str(pid)]["size"],
-             "count": lock["packs"][str(pid)]["count"]}
-            for pid in needed
+            {"id": COVERS_PACK_ID, "url": f"{base_url}/{args.release}/{COVERS_ZIP}",
+             "sha256": zip_info["sha256"], "size": zip_info["size"], "count": zip_info["count"]}
         ],
         "coverCount": len(hash_path),
     }
@@ -325,12 +318,11 @@ def build(args):
     if not args.dry_run:
         write_json(LOCK, lock)
 
-    print(f"{args.release} v{version}: {len(items_out)} títulos, {len(hash_path)} portadas en {len(needed)} pack(s)")
+    print(f"{args.release} v{version}: {len(items_out)} títulos, {len(hash_path)} portadas")
     print(f"  {cname}  {os.path.getsize(cpath) / 1e3:.1f} KB")
-    if new_pack:
-        print(f"  {new_pack['file']}  {new_pack['count']} portadas nuevas, {new_pack['size'] / 1e6:.2f} MB")
-    else:
-        print("  sin portadas nuevas")
+    same = old_zip.get("sha256") == zip_info["sha256"]
+    print(f"  {COVERS_ZIP}  {zip_info['size'] / 1e6:.1f} MB, " +
+          ("sin cambios" if same else f"{len(added)} portada(s) nueva(s), {len(removed)} que ya no se usa(n)"))
     return 0
 
 
@@ -344,7 +336,6 @@ def main():
     b.add_argument("--release", default=STABLE_RELEASE, help=f"{STABLE_RELEASE} o {BETA_RELEASE}")
     b.add_argument("--version", help="YYYYMMDDHHMM (por defecto, ahora en UTC)")
     b.add_argument("--repo", default=DEFAULT_REPO)
-    b.add_argument("--compact", action="store_true")
     b.add_argument("--dry-run", action="store_true", help="no escribe covers.lock.json")
     args = ap.parse_args()
     if args.cmd == "validate":

@@ -9,7 +9,7 @@ sin internet, y el catálogo se actualiza sin publicar una versión nueva de la 
 | Dónde | Qué |
 |---|---|
 | `catalog/index.json` | Fuente del catálogo, editada con `catalog_sync/index_tool.py` |
-| `catalog/covers.lock.json` | Qué portada (ruta → hash) está en qué pack. Lo escribe `tools/package.py` |
+| `catalog/covers.lock.json` | Qué portada es cada ruta (ruta → hash) y el sha256 de `covers.zip`. Lo escribe `tools/package.py` |
 | `tools/package.py` | Valida y arma los paquetes |
 | `.github/workflows/validate.yml` | Valida `catalog/` en cada push. **No publica** |
 | Release `catalogo` | El paquete que bajan las apps. Es **uno solo** y se pisa en cada publicación |
@@ -24,17 +24,17 @@ en `catalog_sync/covers/`. Si se pierde, se reconstruye con `covers_restore.py`.
   `https://github.com/luzardothomas/jpuv-package/releases/download/catalogo/manifest.json`. Trae:
   - `formatVersion`, `catalogVersion` y `minAppVersionCode`;
   - `catalog`: `url`, `sha256`, `size` e `items`;
-  - `coverPacks`: lista de `{id, url, sha256, size, count}` con **todos** los packs necesarios para tener
-    todas las portadas en uso.
+  - `coverPacks`: `[{id, url, sha256, size, count}]`, con un solo elemento: `covers.zip`.
 - **`catalog-<versión>.json.gz`**: `{formatVersion, catalogVersion, notFoundCover, items: [...]}`. Cada item tiene los
   mismos campos que `index.json`, más:
   - `cover`: `"<hash>.webp"`, para una película o para la portada única de una serie;
   - `seasonCovers`: `{"1": "<hash>.webp", ...}`, para una serie con portada por temporada.
-- **`covers-NNNN.zip`**: solo las portadas que no estaban en ningún pack anterior, como
-  `<hash>.webp` (WebP 400x600). Los packs son inmutables.
-  - La app baja solo los que le faltan.
-  - `--compact` arma un pack base nuevo y borra los viejos.
-  - Viven siempre en `catalogo`, aunque se publique en beta.
+- **`covers.zip`**: **todas** las portadas en uso, como `<hash>.webp` (WebP 400x600), sin comprimir.
+  - Es siempre un solo archivo, que se reemplaza cuando cambia alguna portada. Es determinístico: si
+    no cambió ninguna, sale idéntico y `publish.sh` no lo vuelve a subir.
+  - La app **no lo baja entero** salvo la primera vez: lee su índice (al final del zip) y pide con
+    HTTP Range solo las portadas que le faltan. Cada una se verifica con su nombre, que es el hash de
+    su contenido.
 
 ## Publicar
 
@@ -46,7 +46,7 @@ Desde la Mac, en `~/Desktop/bucket/catalog_sync`:
 ./publish.sh changes/<fecha>.json -m "feat(catalog): ..."     # --beta para probar primero en la TV
 ```
 
-Cada publicación reemplaza los archivos de `catalogo`: primero sube los packs nuevos, después el
+Cada publicación reemplaza los archivos de `catalogo`: primero `covers.zip` (si cambió), después el
 catálogo (con otro nombre, así no pisa al que está en uso) y al final el manifest. Recién entonces borra
 el catálogo anterior. Publicar el estable también borra `catalogo-beta`.
 

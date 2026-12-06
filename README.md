@@ -11,7 +11,8 @@ sin internet, y el catálogo se actualiza sin publicar una versión nueva de la 
 | `catalog/index.json` | Fuente del catálogo, editada con `catalog_sync/index_tool.py` |
 | `catalog/covers.lock.json` | Qué portada es cada ruta (ruta → hash) y el sha256 de `covers.zip`. Lo escribe `tools/package.py` |
 | `tools/package.py` | Valida y arma los paquetes |
-| `.github/workflows/validate.yml` | Valida `catalog/` en cada push. **No publica** |
+| `.github/workflows/validate.yml` | Valida `catalog/` en cada push |
+| `.github/workflows/publish.yml` | Publica solo cada cambio de `catalog/index.json` en `main` (sin portadas nuevas) |
 | Release `catalogo` | El paquete que bajan las apps. Es **uno solo** y se pisa en cada publicación |
 | Release `catalogo-beta` | Pre-release para probar en la TV con "Canal beta". Solo existe mientras hay algo en prueba |
 
@@ -38,7 +39,13 @@ en `catalog_sync/covers/`. Si se pierde, se reconstruye con `covers_restore.py`.
 
 ## Publicar
 
-Desde la Mac, en `~/Desktop/bucket/catalog_sync`:
+**Skips, alias, títulos, temporadas (sin portadas nuevas):** editar `catalog/index.json`, commitear y
+hacer push a `main`, desde la Mac o desde la web de GitHub. La Action `publish.yml` lo valida y lo
+publica sola, y en unos minutos llega a las apps. Usa los hashes de `covers.lock.json` y el `covers.zip`
+ya publicado. Si `index.json` usa una portada que no está publicada, la Action falla y no publica nada.
+
+**Portadas nuevas o reemplazadas:** desde la Mac, en `~/Desktop/bucket/catalog_sync`, porque las
+portadas viven ahí. Sus commits dicen "Publicado desde la Mac" y la Action no los vuelve a publicar.
 
 ```bash
 ./covers.py ddg "Titulo 2024 movie poster" peliculas/<dir>   # portada -> staging/
@@ -50,7 +57,8 @@ Cada publicación reemplaza los archivos de `catalogo`: primero `covers.zip` (si
 catálogo (con otro nombre, así no pisa al que está en uso) y al final el manifest. Recién entonces borra
 el catálogo anterior. Publicar el estable también borra `catalogo-beta`.
 
-**Volver al catálogo anterior:** `git revert` del commit y volver a publicar. Las apps comparan por
+**Volver al catálogo anterior:** `git revert` del commit y push (si solo cambió `index.json`, la Action
+lo publica sola), o volver a publicar desde la Mac. Las apps comparan por
 sha256, así que lo aplican aunque la versión sea más nueva.
 
 ## Reglas de compatibilidad

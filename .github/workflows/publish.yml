@@ -1,0 +1,73 @@
+name: Publicar catálogo
+
+# Cada cambio de catalog/index.json en main (skips, alias, títulos, temporadas...) se publica solo en
+# el release "catalogo": las apps lo toman en unos minutos. No necesita las portadas: usa los hashes
+# de covers.lock.json y el covers.zip ya publicado. Si index.json usa una portada que todavía no está
+# publicada, falla: las portadas nuevas se publican desde la Mac con catalog_sync/publish.sh.
+on:
+  push:
+    branches: [main]
+    paths: ['catalog/index.json']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publicar-catalogo
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # Lo que sube publish.sh desde la Mac ya está publicado: su commit lo dice
+    if: ${{ !contains(github.event.head_commit.message, 'Publicado desde la Mac') }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validar index.json
+        run: python3 tools/package.py validate
+
+      - name: Armar el catálogo (sin portadas)
+        run: |
+          VERSION="$(date -u +%Y%m%d%H%M)"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          python3 tools/package.py build --from-lock --out build --version "$VERSION"
+
+      - name: Publicar en el release "catalogo"
+        run: |
+          set -euo pipefail
+          gh release view catalogo --repo "$REPO" >/dev/null
+          # El covers.zip publicado tiene que ser el de covers.lock.json
+          WANT="$(python3 -c 'import json; print(json.load(open("catalog/covers.lock.json"))["zip"]["sha256"])')"
+          HAVE="$(gh api "repos/$REPO/releases/tags/catalogo" --jq '.assets[] | select(.name=="covers.zip") | .digest' | sed 's/^sha256://')"
+          if [ "$WANT" != "$HAVE" ]; then
+            echo "::error::El covers.zip publicado no es el de covers.lock.json: publicar desde la Mac con publish.sh"
+            exit 1
+          fi
+          CAT="catalog-$VERSION.json.gz"
+          # Primero el catálogo (nombre nuevo, no pisa al que está en uso) y al final el manifest
+          gh release upload catalogo "build/$CAT" --repo "$REPO" --clobber
+          gh release upload catalogo build/manifest.json --repo "$REPO" --clobber
+          NOTES="$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); v=str(m["catalogVersion"]); n=m["catalog"]["items"]; c=m["coverCount"]; print("Catálogo v%s · %d títulos · %d portadas · %s/%s/%s %s:%s UTC" % (v, n, c, v[6:8], v[4:6], v[:4], v[8:10], v[10:]))' build/manifest.json)"
+          gh release edit catalogo --repo "$REPO" --title "Catálogo JPUV" --notes "$NOTES" --prerelease=false --latest >/dev/null
+
+          URL="https://github.com/$REPO/releases/download/catalogo/manifest.json"
+          WANT_M="$(sha256sum build/manifest.json | cut -d' ' -f1)"
+          for i in $(seq 1 12); do
+            GOT="$(curl -sfL "$URL?t=$(date +%s)" | sha256sum | cut -d' ' -f1 || true)"
+            if [ "$GOT" = "$WANT_M" ]; then echo "Publicado: catalogo v$VERSION"; break; fi
+            if [ "$i" = 12 ]; then echo "::error::$URL todavía devuelve otro manifest"; exit 1; fi
+            sleep 5
+          done
+
+          # En el release quedan solo manifest.json, el catálogo actual y covers.zip
+          for a in $(gh release view catalogo --repo "$REPO" --json assets --jq '.assets[].name'); do
+            case "$a" in
+              manifest.json|covers.zip|"$CAT") ;;
+              *) gh release delete-asset catalogo "$a" --repo "$REPO" -y && echo "borrado $a" ;;
+            esac
+          done

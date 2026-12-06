@@ -12,6 +12,12 @@
         manifest.json              lo primero que lee la app: versión, sha256 y URLs de todo lo anterior
       Además actualiza catalog/covers.lock.json (qué ruta es qué hash, y el sha256 de covers.zip).
 
+  package.py build --from-lock --out DIR [--release ...] [--version ...]
+      Lo mismo sin los archivos de portada: toma los hashes de covers.lock.json y reutiliza el
+      covers.zip ya publicado. Sirve para cambios de skips, alias, títulos... (lo usa la Action
+      publish.yml). Si index.json usa una portada que no está publicada, falla: eso se publica desde
+      la Mac con publish.sh.
+
 Hay un solo release estable, "catalogo", que se pisa en cada publicación (y "catalogo-beta" para
 probar), con un solo covers.zip. covers.zip es determinístico: si no cambió ninguna portada, sale
 idéntico y no hace falta volver a subirlo. La app no lo baja entero: lee su índice (al final del
@@ -230,11 +236,28 @@ def write_zip(path, files):
 def build(args):
     idx = load_json(INDEX)
     errs = validate_index(idx)
-    covers_dir = os.path.abspath(args.covers)
-    old_zip = (load_json(LOCK, {}) or {}).get("zip") or {}
+    old_lock = load_json(LOCK, {}) or {}
+    old_zip = old_lock.get("zip") or {}
+    if args.from_lock:
+        if not old_zip:
+            sys.exit("--from-lock necesita covers.lock.json con covers.zip publicado")
+        locked = old_lock.get("covers", {})
 
-    def available(p):
-        return os.path.isfile(os.path.join(covers_dir, p))
+        def available(p):
+            return p in locked
+
+        def cover_hash(p):
+            return locked[p]
+    else:
+        if not args.covers:
+            sys.exit("falta --covers (o --from-lock)")
+        covers_dir = os.path.abspath(args.covers)
+
+        def available(p):
+            return os.path.isfile(os.path.join(covers_dir, p))
+
+        def cover_hash(p):
+            return file_hash(os.path.join(covers_dir, p))
 
     used = {}  # path -> hash
     items_out = []
@@ -243,7 +266,7 @@ def build(args):
         errs += [f"{it['dir']}: {x}" for x in e]
         out = {k: v for k, v in it.items()}
         for p in ([root] if root else []) + list(seasons.values()):
-            used[p] = file_hash(os.path.join(covers_dir, p))
+            used[p] = cover_hash(p)
         if root:
             out["cover"] = used[root] + ".webp"
         if seasons:
@@ -252,10 +275,12 @@ def build(args):
     if not available(NOT_FOUND_PATH):
         errs.append(f"falta {NOT_FOUND_PATH}")
     else:
-        used[NOT_FOUND_PATH] = file_hash(os.path.join(covers_dir, NOT_FOUND_PATH))
+        used[NOT_FOUND_PATH] = cover_hash(NOT_FOUND_PATH)
     if errs:
         for e in errs:
             print("ERROR", e, file=sys.stderr)
+        if args.from_lock:
+            print("(si falta una portada nueva, hay que publicarla desde la Mac con publish.sh)", file=sys.stderr)
         sys.exit(f"{len(errs)} errores: no se arma nada")
 
     stamp = args.version or datetime.datetime.utcnow().strftime("%Y%m%d%H%M")
@@ -271,14 +296,19 @@ def build(args):
     hash_path = {}
     for p, h in sorted(used.items()):
         hash_path.setdefault(h, p)
-    zpath = os.path.join(args.out, COVERS_ZIP)
-    write_zip(zpath, {h + ".webp": os.path.join(covers_dir, p) for h, p in hash_path.items()})
-    zip_info = {"file": COVERS_ZIP, "sha256": sha256_file(zpath), "size": os.path.getsize(zpath),
-                "count": len(hash_path)}
-    old_hashes = set((load_json(LOCK, {}) or {}).get("covers", {}).values())
+    old_hashes = set(old_lock.get("covers", {}).values())
     added = sorted(set(hash_path) - old_hashes)
     removed = sorted(old_hashes - set(hash_path))
-    lock = {"formatVersion": FORMAT_VERSION, "covers": dict(sorted(used.items())), "zip": zip_info}
+    if args.from_lock:
+        # Se reutiliza el covers.zip publicado (puede traer alguna portada que ya no se usa: no molesta)
+        zip_info = old_zip
+        lock = old_lock
+    else:
+        zpath = os.path.join(args.out, COVERS_ZIP)
+        write_zip(zpath, {h + ".webp": os.path.join(covers_dir, p) for h, p in hash_path.items()})
+        zip_info = {"file": COVERS_ZIP, "sha256": sha256_file(zpath), "size": os.path.getsize(zpath),
+                    "count": len(hash_path)}
+        lock = {"formatVersion": FORMAT_VERSION, "covers": dict(sorted(used.items())), "zip": zip_info}
 
     catalog = {
         "formatVersion": FORMAT_VERSION,
@@ -315,14 +345,17 @@ def build(args):
     with open(os.path.join(args.out, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=1)
         f.write("\n")
-    if not args.dry_run:
+    if not args.dry_run and not args.from_lock:
         write_json(LOCK, lock)
 
     print(f"{args.release} v{version}: {len(items_out)} títulos, {len(hash_path)} portadas")
     print(f"  {cname}  {os.path.getsize(cpath) / 1e3:.1f} KB")
-    same = old_zip.get("sha256") == zip_info["sha256"]
-    print(f"  {COVERS_ZIP}  {zip_info['size'] / 1e6:.1f} MB, " +
-          ("sin cambios" if same else f"{len(added)} portada(s) nueva(s), {len(removed)} que ya no se usa(n)"))
+    if args.from_lock:
+        print(f"  {COVERS_ZIP}  el publicado ({zip_info['size'] / 1e6:.1f} MB), no se vuelve a subir")
+    else:
+        same = old_zip.get("sha256") == zip_info["sha256"]
+        print(f"  {COVERS_ZIP}  {zip_info['size'] / 1e6:.1f} MB, " +
+              ("sin cambios" if same else f"{len(added)} portada(s) nueva(s), {len(removed)} que ya no se usa(n)"))
     return 0
 
 
@@ -331,7 +364,8 @@ def main():
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("validate")
     b = sub.add_parser("build")
-    b.add_argument("--covers", required=True)
+    b.add_argument("--covers")
+    b.add_argument("--from-lock", action="store_true", help="sin portadas: usa covers.lock.json y el covers.zip publicado")
     b.add_argument("--out", required=True)
     b.add_argument("--release", default=STABLE_RELEASE, help=f"{STABLE_RELEASE} o {BETA_RELEASE}")
     b.add_argument("--version", help="YYYYMMDDHHMM (por defecto, ahora en UTC)")

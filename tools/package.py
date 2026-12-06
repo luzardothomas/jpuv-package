@@ -4,7 +4,7 @@
   package.py validate
       Valida catalog/index.json y catalog/covers.lock.json. No necesita las portadas: lo usa la Action.
 
-  package.py build --covers DIR --out DIR [--release catalogo|catalogo-beta] [--version YYYYMMDDHHMM]
+  package.py build --covers DIR --out DIR [--version YYYYMMDDHHMM]
                    [--repo owner/name]
       Valida, calcula el hash de cada portada usada y arma en --out:
         catalog-<version>.json.gz  el catálogo completo, con cada portada referenciada como "<hash>.webp"
@@ -12,14 +12,13 @@
         manifest.json              lo primero que lee la app: versión, sha256 y URLs de todo lo anterior
       Además actualiza catalog/covers.lock.json (qué ruta es qué hash, y el sha256 de covers.zip).
 
-  package.py build --from-lock --out DIR [--release ...] [--version ...]
+  package.py build --from-lock --out DIR [--version ...]
       Lo mismo sin los archivos de portada: toma los hashes de covers.lock.json y reutiliza el
       covers.zip ya publicado. Sirve para cambios de skips, alias, títulos... (lo usa la Action
       publish.yml). Si index.json usa una portada que no está publicada, falla: eso se publica desde
       la Mac con publish.sh.
 
-Hay un solo release estable, "catalogo", que se pisa en cada publicación (y "catalogo-beta" para
-probar), con un solo covers.zip. covers.zip es determinístico: si no cambió ninguna portada, sale
+Hay un solo release, "catalogo", que se pisa en cada publicación, con un solo covers.zip. covers.zip es determinístico: si no cambió ninguna portada, sale
 idéntico y no hace falta volver a subirlo. La app no lo baja entero: lee su índice (al final del
 zip) y pide con HTTP Range solo las portadas que le faltan; cada una se verifica con su hash.
 
@@ -47,8 +46,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INDEX = os.path.join(ROOT, "catalog", "index.json")
 LOCK = os.path.join(ROOT, "catalog", "covers.lock.json")
 DEFAULT_REPO = "luzardothomas/jpuv-package"
-STABLE_RELEASE = "catalogo"
-BETA_RELEASE = "catalogo-beta"
+RELEASE = "catalogo"
 
 FORMAT_VERSION = 1
 # Versión mínima de la app (versionCode) que entiende este formato.
@@ -287,8 +285,6 @@ def build(args):
     if not re.fullmatch(r"\d{12}", stamp):
         sys.exit(f"versión inválida {stamp}: tiene que ser YYYYMMDDHHMM")
     version = int(stamp)
-    if args.release not in (STABLE_RELEASE, BETA_RELEASE):
-        sys.exit(f"release inválido {args.release}: {STABLE_RELEASE} o {BETA_RELEASE}")
     os.makedirs(args.out, exist_ok=True)
     base_url = f"https://github.com/{args.repo}/releases/download"
 
@@ -331,13 +327,13 @@ def build(args):
         "minAppVersionCode": MIN_APP_VERSION_CODE,
         "createdAt": datetime.datetime.utcnow().replace(microsecond=0).isoformat() + "Z",
         "catalog": {
-            "url": f"{base_url}/{args.release}/{cname}",
+            "url": f"{base_url}/{RELEASE}/{cname}",
             "sha256": sha256_file(cpath),
             "size": os.path.getsize(cpath),
             "items": len(items_out),
         },
         "coverPacks": [
-            {"id": COVERS_PACK_ID, "url": f"{base_url}/{args.release}/{COVERS_ZIP}",
+            {"id": COVERS_PACK_ID, "url": f"{base_url}/{RELEASE}/{COVERS_ZIP}",
              "sha256": zip_info["sha256"], "size": zip_info["size"], "count": zip_info["count"]}
         ],
         "coverCount": len(hash_path),
@@ -348,7 +344,7 @@ def build(args):
     if not args.dry_run and not args.from_lock:
         write_json(LOCK, lock)
 
-    print(f"{args.release} v{version}: {len(items_out)} títulos, {len(hash_path)} portadas")
+    print(f"{RELEASE} v{version}: {len(items_out)} títulos, {len(hash_path)} portadas")
     print(f"  {cname}  {os.path.getsize(cpath) / 1e3:.1f} KB")
     if args.from_lock:
         print(f"  {COVERS_ZIP}  el publicado ({zip_info['size'] / 1e6:.1f} MB), no se vuelve a subir")
@@ -367,7 +363,6 @@ def main():
     b.add_argument("--covers")
     b.add_argument("--from-lock", action="store_true", help="sin portadas: usa covers.lock.json y el covers.zip publicado")
     b.add_argument("--out", required=True)
-    b.add_argument("--release", default=STABLE_RELEASE, help=f"{STABLE_RELEASE} o {BETA_RELEASE}")
     b.add_argument("--version", help="YYYYMMDDHHMM (por defecto, ahora en UTC)")
     b.add_argument("--repo", default=DEFAULT_REPO)
     b.add_argument("--dry-run", action="store_true", help="no escribe covers.lock.json")

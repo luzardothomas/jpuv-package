@@ -14,7 +14,6 @@ sin internet, y el catálogo se actualiza sin publicar una versión nueva de la 
 | `.github/workflows/validate.yml` | Valida `catalog/` en cada push |
 | `.github/workflows/publish.yml` | Publica solo cada cambio de `catalog/index.json` en `main` (sin portadas nuevas) |
 | Release `catalogo` | El paquete que bajan las apps. Es **uno solo** y se pisa en cada publicación |
-| Release `catalogo-beta` | Pre-release para probar en la TV con "Canal beta". Solo existe mientras hay algo en prueba |
 
 Las portadas **no están en el git**: solo viajan como adjuntos del release `catalogo`. La fuente está en la Mac,
 en `catalog_sync/covers/`. Si se pierde, se reconstruye con `covers_restore.py`.
@@ -50,12 +49,12 @@ portadas viven ahí. Sus commits dicen "Publicado desde la Mac" y la Action no l
 ```bash
 ./covers.py ddg "Titulo 2024 movie poster" peliculas/<dir>   # portada -> staging/
 ./publish.sh changes/<fecha>.json -m "feat(catalog): ..." --dry-run
-./publish.sh changes/<fecha>.json -m "feat(catalog): ..."     # --beta para probar primero en la TV
+./publish.sh changes/<fecha>.json -m "feat(catalog): ..."
 ```
 
 Cada publicación reemplaza los archivos de `catalogo`: primero `covers.zip` (si cambió), después el
 catálogo (con otro nombre, así no pisa al que está en uso) y al final el manifest. Recién entonces borra
-el catálogo anterior. Publicar el estable también borra `catalogo-beta`.
+el catálogo anterior.
 
 **Volver al catálogo anterior:** `git revert` del commit y push (si solo cambió `index.json`, la Action
 lo publica sola), o volver a publicar desde la Mac. Las apps comparan por

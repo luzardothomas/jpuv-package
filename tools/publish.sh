@@ -16,7 +16,7 @@
 #  2. Aplica los cambios a jpuv-package/catalog/index.json y valida (JSON, duplicados, portadas).
 #     También se puede editar index.json a mano (skips, alias...) y correr publish.sh sin archivo de
 #     cambios: lo valida y lo commitea junto con la publicación.
-#  3. tools/package.py arma en work/build/<version>/: catalog-<version>.json.gz, manifest.json y covers.zip
+#  3. tools/package.py arma en work/build/<version>/: catalog-<version>-<sha>.json.gz, manifest.json y covers.zip
 #     (todas las portadas en uso; sale idéntico si no cambió ninguna). Actualiza catalog/covers.lock.json.
 #  4. Commit + push de index.json y covers.lock.json (solo texto: las portadas nunca van al git).
 #  5. Reemplaza los archivos del release: covers.zip (solo si cambió), el catálogo y al final el
@@ -108,7 +108,8 @@ if [ $DRY -eq 1 ]; then
 fi
 python3 tools/package.py build "${BUILD_ARGS[@]}"
 python3 tools/package.py validate
-CATALOG_FILE="catalog-$VERSION.json.gz"
+# El nombre lleva el sha del contenido (ver package.py): se toma del manifest
+CATALOG_FILE="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["catalog"]["url"].rsplit("/",1)[1])' "$OUT/manifest.json")"
 
 echo "== 4/5 Commit + push"
 rm -f .DS_Store catalog/.DS_Store

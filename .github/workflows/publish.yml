@@ -48,7 +48,8 @@ jobs:
             echo "::error::El covers.zip publicado no es el de covers.lock.json: publicar desde la Mac con publish.sh"
             exit 1
           fi
-          CAT="catalog-$VERSION.json.gz"
+          # El nombre lleva el sha del contenido (ver package.py): se toma del manifest
+          CAT="$(python3 -c 'import json; print(json.load(open("build/manifest.json"))["catalog"]["url"].rsplit("/",1)[1])')"
           # Primero el catálogo (nombre nuevo, no pisa al que está en uso) y al final el manifest
           gh release upload catalogo "build/$CAT" --repo "$REPO" --clobber
           gh release upload catalogo build/manifest.json --repo "$REPO" --clobber

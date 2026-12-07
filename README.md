@@ -26,7 +26,7 @@ Las portadas **no están en el git**: solo viajan como adjuntos del release `cat
   - `formatVersion`, `catalogVersion` y `minAppVersionCode`;
   - `catalog`: `url`, `sha256`, `size` e `items`;
   - `coverPacks`: `[{id, url, sha256, size, count}]`, con un solo elemento: `covers.zip`.
-- **`catalog-<versión>.json.gz`**: `{formatVersion, catalogVersion, notFoundCover, items: [...]}`. Cada item tiene los
+- **`catalog-<versión>-<sha>.json.gz`**: el nombre lleva el sha del contenido, así dos publicaciones en el mismo minuto no comparten URL (GitHub cachea un rato cada URL). `{formatVersion, catalogVersion, notFoundCover, items: [...]}`. Cada item tiene los
   mismos campos que `index.json`, más:
   - `cover`: `"<hash>.webp"`, para una película o para la portada única de una serie;
   - `seasonCovers`: `{"1": "<hash>.webp", ...}`, para una serie con portada por temporada.

@@ -7,7 +7,7 @@
   package.py build --covers DIR --out DIR [--version YYYYMMDDHHMM]
                    [--repo owner/name]
       Valida, calcula el hash de cada portada usada y arma en --out:
-        catalog-<version>.json.gz  el catálogo completo, con cada portada referenciada como "<hash>.webp"
+        catalog-<version>-<sha>.json.gz  el catálogo completo, con cada portada referenciada como "<hash>.webp"
         covers.zip                 TODAS las portadas en uso, como "<hash>.webp" (sin comprimir)
         manifest.json              lo primero que lee la app: versión, sha256 y URLs de todo lo anterior
       Además actualiza catalog/covers.lock.json (qué ruta es qué hash, y el sha256 de covers.zip).
@@ -313,13 +313,20 @@ def build(args):
         "items": items_out,
     }
     raw = json.dumps(catalog, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    # Nombre por versión: mientras se reemplazan los archivos del release, un manifest viejo nunca
-    # apunta a un catálogo nuevo (la app lo rechazaría por sha256)
-    cname = f"catalog-{version}.json.gz"
-    cpath = os.path.join(args.out, cname)
-    with open(cpath, "wb") as f:
+    # Nombre por versión y por contenido (sha256): mientras se reemplazan los archivos del release,
+    # un manifest viejo nunca apunta a un catálogo nuevo; y dos publicaciones en el mismo minuto
+    # (misma versión) no comparten URL. Si la compartieran, GitHub sigue sirviendo un rato la copia
+    # cacheada del archivo anterior y la app lo rechaza por sha256 hasta que vence ese caché.
+    tmp = os.path.join(args.out, "catalog.json.gz.tmp")
+    with open(tmp, "wb") as f:
         with gzip.GzipFile(filename="", mode="wb", fileobj=f, mtime=0, compresslevel=9) as gz:
             gz.write(raw)
+    cname = f"catalog-{version}-{sha256_file(tmp)[:12]}.json.gz"
+    cpath = os.path.join(args.out, cname)
+    for old_cat in os.listdir(args.out):
+        if old_cat.startswith("catalog-") and old_cat.endswith(".json.gz") and old_cat != cname:
+            os.remove(os.path.join(args.out, old_cat))
+    os.replace(tmp, cpath)
 
     manifest = {
         "formatVersion": FORMAT_VERSION,

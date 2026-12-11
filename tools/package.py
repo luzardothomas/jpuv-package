@@ -177,6 +177,9 @@ def cover_paths(it, available):
     if available(root):
         return root, {}, []
     seasons, errs = {}, []
+    p0 = f"series/{d}/s00/cover.webp"
+    if available(p0):
+        seasons[0] = p0
     for s in range(1, len(it.get("seasonEpisodeCounts") or [1]) + 1):
         p = f"series/{d}/s{s:02d}/cover.webp"
         if available(p):

@@ -15,6 +15,14 @@ def to_webp_bytes(src):
     im = Image.open(src)
     im = im.convert("RGB")
     if im.size != SIZE:
+        w, h = im.size
+        tw, th = SIZE
+        if w / h > tw / th:
+            nw = int(round(h * tw / th))
+            im = im.crop(((w - nw) // 2, 0, (w - nw) // 2 + nw, h))
+        elif w / h < tw / th:
+            nh = int(round(w * th / tw))
+            im = im.crop((0, (h - nh) // 2, w, (h - nh) // 2 + nh))
         im = im.resize(SIZE, Image.LANCZOS)
     buf = io.BytesIO()
     im.save(buf, "WEBP", quality=QUALITY, method=6)
